@@ -1,44 +1,95 @@
 from typing import TypedDict
 from langgraph.graph import StateGraph, START, END
+import ollama
 
 
-class patientstate(TypedDict):
+class PatientState(TypedDict):
     patient_name: str
+    symptoms: str
     physician_notes: str
     cardiologist_notes: str
     surgeon_notes: str
 
 
-def physician_node(state: patientstate) -> dict:
-    print("General Physician examining : ", state["patient_name"])
+# LLM Helper
+def ask_llm(prompt):
+    response = ollama.chat(
+        model='qwen2.5:3b-instruct',
+        messages=[
+            {
+                'role': 'user',
+                'content': prompt
+            }
+        ]
+    )
 
-    notes = "Patient reposrt chest pain and shortness of breath. Heart rate elevated."
+    return response['message']['content']
+
+
+# Physician Agent
+def physician_node(state: PatientState) -> dict:
+    print("General Physician examining:", state["patient_name"])
+
+    prompt = f"""
+    You are a general physician.
+    Analyze these symptoms:
+    {state['symptoms']}
+
+    Give short medical observations.
+    """
+
+    notes = ask_llm(prompt)
+
     return {"physician_notes": notes}
 
 
-def cardiologist_node(state: patientstate) -> dict:
-    print("Cardiologist Reading Physician notes : ", state["physician_notes"])
-    notes = "Angiography completed. Significant arterial blockage detected. Surgery strongly recommended"
+# Cardiologist Agent
+def cardiologist_node(state: PatientState) -> dict:
+    print("Cardiologist reviewing notes")
+
+    prompt = f"""
+    You are a cardiologist.
+
+    Physician Notes:
+    {state['physician_notes']}
+
+    Provide heart-related diagnosis and recommendations.
+    """
+
+    notes = ask_llm(prompt)
+
     return {"cardiologist_notes": notes}
 
 
-def surgeon_node(state: patientstate) -> dict:
-    print("Surgeon Reading Physician notes :", state["physician_notes"])
-    print("Surgeon Reading Cardiologist notes :", state["cardiologist_notes"])
-    notes = "Bypass surgery (CABG) scheduled"
+# Surgeon Agent
+def surgeon_node(state: PatientState) -> dict:
+    print("Surgeon reviewing case")
+
+    prompt = f"""
+    You are a cardiac surgeon.
+
+    Physician Notes:
+    {state['physician_notes']}
+
+    Cardiologist Notes:
+    {state['cardiologist_notes']}
+
+    Suggest final treatment decision.
+    """
+
+    notes = ask_llm(prompt)
+
     return {"surgeon_notes": notes}
 
 
 # Graph
 
-builder = StateGraph(patientstate)
+builder = StateGraph(PatientState)
 
-# nodes
 builder.add_node("physician", physician_node)
 builder.add_node("cardiologist", cardiologist_node)
 builder.add_node("surgeon", surgeon_node)
 
-# edges
 builder.add_edge(START, "physician")
 builder.add_edge("physician", "cardiologist")
 builder.add_edge("cardiologist", "surgeon")
@@ -47,13 +98,18 @@ builder.add_edge("surgeon", END)
 graph = builder.compile()
 
 
-intial_state: patientstate = {
+initial_state: PatientState = {
     "patient_name": "Mukesh",
+    "symptoms": "Chest pain, breathing difficulty, dizziness",
     "physician_notes": "",
     "cardiologist_notes": "",
     "surgeon_notes": "",
 }
 
-final_state = graph.invoke(intial_state)
+final_state = graph.invoke(initial_state)
 
-print(final_state)
+print("\n FINAL DIAGNOSIS WORKFLOW \n")
+
+print("Physician Notes:\n", final_state["physician_notes"])
+print("\nCardiologist Notes:\n", final_state["cardiologist_notes"])
+print("\nSurgeon Notes:\n", final_state["surgeon_notes"])
